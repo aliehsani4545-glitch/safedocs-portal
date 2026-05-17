@@ -1,38 +1,36 @@
-import type { Request, Response, NextFunction } from 'express';
-import { v4 as uuidv4 } from 'uuid';
+import { Request, Response, NextFunction } from 'express';
+import { randomUUID } from 'crypto';
 import { logger } from '../utils/logger';
 
 declare global {
-    namespace Express {
-        interface Request {
-            traceId: string;
-            startTime: bigint;
-        }
+  namespace Express {
+    interface Request {
+      traceId: string;
+      startTime: number;
     }
+  }
 }
 
 export function requestTracing(
-    req: Request,
-    res: Response,
-    next: NextFunction,
+  req: Request,
+  res: Response,
+  next: NextFunction,
 ): void {
-    const traceId = (req.headers['x-request-id'] as string | undefined) ?? uuidv4();
-    req.traceId = traceId;
-    req.startTime = process.hrtime.bigint();
+  req.traceId = randomUUID();
+  req.startTime = Date.now();
 
-    res.setHeader('X-Request-ID', traceId);
+  res.setHeader('X-Trace-Id', req.traceId);
 
-    res.on('finish', () => {
-        const durationNs = process.hrtime.bigint() - req.startTime;
-        const durationMs = Number(durationNs) / 1_000_000;
-        logger.info('REQUEST_COMPLETED', {
-            traceId,
-            method: req.method,
-            path: req.path,
-            status: res.statusCode,
-            durationMs: Math.round(durationMs),
-        });
+  res.on('finish', () => {
+    const duration = Date.now() - req.startTime;
+    logger.info('HTTP_REQUEST', {
+      traceId: req.traceId,
+      method: req.method,
+      path: req.path,
+      statusCode: res.statusCode,
+      durationMs: duration,
     });
+  });
 
-    next();
+  next();
 }
