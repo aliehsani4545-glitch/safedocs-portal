@@ -1,173 +1,171 @@
-import * as fs from 'fs/promises';
-import * as path from 'path';
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { promisify } from 'util';
-import * as sharp from 'sharp';
-import { PDFDocument } from 'pdf-lib';
-import { v4 as uuidv4 } from 'uuid';
+import * as fs from 'fs/promises';
+import path from 'path';
+import { randomUUID } from 'crypto';
+import sharp from 'sharp';
 import { StreamShredder } from '../security/StreamShredder';
-import { assertSafePath } from '../middleware/validationLayer';
 import { logger } from '../utils/logger';
 
 const execFileAsync = promisify(execFile);
-const TMPFS = process.env['TMPFS_MOUNT_PATH'] ?? '/app/dist/temp';
+const TEMP_DIR = process.env.TEMP_DIR ?? '/app/dist/temp';
+const LIBREOFFICE_BIN = process.env.LIBREOFFICE_BIN ?? 'libreoffice';
 
-function tmpPath(ext = 'pdf'): string {
-    return path.join(TMPFS, `${uuidv4()}.${ext}`);
+function tmpPath(ext: string): string {
+  return path.join(TEMP_DIR, `${randomUUID()}.${ext}`);
 }
 
-function assertTmpfs(p: string): void {
-    assertSafePath(p, TMPFS);
+async function writeTempFile(buffer: Buffer, ext: string): Promise<string> {
+  const p = tmpPath(ext);
+  await fs.writeFile(p, buffer);
+  return p;
 }
 
-const LIBREOFFICE_SUPPORTED = new Set([
-    '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt',
-]);
-
-export type ImageToPdfLayout = 'portrait' | 'landscape' | 'auto';
-
-export interface ConversionResult {
-    buffer: Buffer;
-    mimeType: string;
-    suggestedExtension: string;
-}
+const OFFICE_EXT_MAP: Record<string, string> = {
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'text/plain': 'txt',
+};
 
 export class ConversionService {
+  /**
+   * Converts Office/text documents to PDF via headless LibreOffice.
+   * LibreOffice writes output in the same directory as the input file.
+   */
+  public static async officeToPdf(
+    fileBuffer: Buffer,
+    mimeType: string,
+  ): Promise<Buffer> {
+    const ext = OFFICE_EXT_MAP[mimeType] ?? 'doc';
+    const inputPath = await writeTempFile(fileBuffer, ext);
+    const outputPath = inputPath.replace(new RegExp(`\.${ext}$`), '.pdf');
 
-    /**
-     * Converts Office documents and text files to PDF via headless LibreOffice.
-     * LibreOffice writes its output to the same directory as the input file.
-     */
-    public static async officeToPdf(inputPath: string): Promise<ConversionResult> {
-        assertTmpfs(inputPath);
-        const ext = path.extname(inputPath).toLowerCase();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const proc = spawn(
+          LIBREOFFICE_BIN,
+          [
+            '--headless',
+            '--norestore',
+            '--nofirststartwizard',
+            '--convert-to',
+            'pdf',
+            '--outdir',
+            TEMP_DIR,
+            inputPath,
+          ],
+          {
+            env: {
+              ...process.env,
+              HOME: TEMP_DIR,
+              TMPDIR: TEMP_DIR,
+            },
+            timeout: 90000,
+          },
+        );
 
-        if (!LIBREOFFICE_SUPPORTED.has(ext)) {
-            throw Object.assign(
-                new Error(`Filformat '${ext}' stöds ej för konvertering.`),
-                { statusCode: 415 },
-            );
-        }
+        proc.on('close', (code) => {
+          if (code === 0) resolve();
+          else reject(new Error(`LibreOffice exited with code ${code}`));
+        });
 
-        const outDir = TMPFS;
-        const baseName = path.basename(inputPath, ext);
-        const expectedOutput = path.join(outDir, `${baseName}.pdf`);
-        assertTmpfs(expectedOutput);
+        proc.on('error', reject);
+      });
 
-        try {
-            await execFileAsync('libreoffice', [
-                '--headless',
-                '--norestore',
-                '--nofirststartwizard',
-                '--convert-to', 'pdf',
-                '--outdir', outDir,
-                inputPath,
-            ]);
-
-            const buffer = await fs.readFile(expectedOutput);
-            return { buffer, mimeType: 'application/pdf', suggestedExtension: 'pdf' };
-        } finally {
-            await StreamShredder.shredAndUnlink(expectedOutput).catch(() => undefined);
-        }
+      return await fs.readFile(outputPath);
+    } finally {
+      await StreamShredder.shredAndUnlink(inputPath).catch(() => {});
+      await StreamShredder.shredAndUnlink(outputPath).catch(() => {});
     }
+  }
 
-    public static async imageToPdf(
-        imagePaths: string[],
-        layout: ImageToPdfLayout = 'auto',
-    ): Promise<ConversionResult> {
-        for (const p of imagePaths) assertTmpfs(p);
+  public static async imageToPdf(
+    imageBuffer: Buffer,
+    mimeType: string,
+  ): Promise<Buffer> {
+    // Convert image to PNG for consistent embedding, then wrap in PDF via GS
+    const pngBuffer = await sharp(imageBuffer).png().toBuffer();
+    const pngPath = await writeTempFile(pngBuffer, 'png');
+    const pdfPath = tmpPath('pdf');
 
-        const doc = await PDFDocument.create();
-
-        for (const imgPath of imagePaths) {
-            const ext = path.extname(imgPath).toLowerCase();
-            const imgBytes = await fs.readFile(imgPath);
-
-            let embeddedImage;
-            if (ext === '.png') {
-                embeddedImage = await doc.embedPng(imgBytes);
-            } else {
-                // Convert to PNG-compatible via sharp for maximum compatibility
-                const pngBuffer = await (sharp as unknown as typeof import('sharp'))(imgBytes)
-                    .png()
-                    .toBuffer();
-                embeddedImage = await doc.embedPng(pngBuffer);
-            }
-
-            const { width: imgW, height: imgH } = embeddedImage;
-            let pageW = imgW;
-            let pageH = imgH;
-
-            if (layout === 'portrait' && imgW > imgH) {
-                pageW = imgH;
-                pageH = imgW;
-            } else if (layout === 'landscape' && imgH > imgW) {
-                pageW = imgH;
-                pageH = imgW;
-            }
-
-            const page = doc.addPage([pageW, pageH]);
-            page.drawImage(embeddedImage, { x: 0, y: 0, width: pageW, height: pageH });
-        }
-
-        const buffer = Buffer.from(await doc.save());
-        return { buffer, mimeType: 'application/pdf', suggestedExtension: 'pdf' };
+    try {
+      await execFileAsync('gs', [
+        '-sDEVICE=pdfwrite',
+        '-dNOPAUSE',
+        '-dBATCH',
+        '-dQUIET',
+        '-dFIXEDMEDIA',
+        '-dPDFFitPage',
+        '-sPAPERSIZE=a4',
+        `-sOutputFile=${pdfPath}`,
+        pngPath,
+      ]);
+      return await fs.readFile(pdfPath);
+    } finally {
+      await StreamShredder.shredAndUnlink(pngPath).catch(() => {});
+      await StreamShredder.shredAndUnlink(pdfPath).catch(() => {});
     }
+  }
 
-    public static async pdfToImages(
-        pdfPath: string,
-        format: 'png' | 'jpg',
-        dpi = 150,
-    ): Promise<ConversionResult[]> {
-        assertTmpfs(pdfPath);
+  public static async pdfToImages(
+    pdfBuffer: Buffer,
+    format: 'png' | 'jpg',
+    dpi: number = 150,
+  ): Promise<Buffer[]> {
+    const inputPath = await writeTempFile(pdfBuffer, 'pdf');
+    const outputDir = path.join(TEMP_DIR, randomUUID());
+    await fs.mkdir(outputDir, { recursive: true });
+    const device = format === 'jpg' ? 'jpeg' : 'png16m';
+    const ext = format === 'jpg' ? 'jpg' : 'png';
 
-        // Use Ghostscript to render each page as a raster image
-        const prefix = uuidv4();
-        const gsFormat = format === 'png' ? 'png16m' : 'jpeg';
-        const outputPattern = path.join(TMPFS, `${prefix}-%04d.${format}`);
-        assertTmpfs(path.join(TMPFS, `${prefix}-0001.${format}`));
+    try {
+      await execFileAsync('gs', [
+        `-sDEVICE=${device}`,
+        `-r${dpi}`,
+        '-dNOPAUSE',
+        '-dQUIET',
+        '-dBATCH',
+        `-sOutputFile=${path.join(outputDir, `page-%03d.${ext}`)}`,
+        inputPath,
+      ]);
 
-        const resolution = Math.max(72, Math.min(dpi, 300)).toString();
-
-        try {
-            await execFileAsync('gs', [
-                `-sDEVICE=${gsFormat}`,
-                `-r${resolution}`,
-                '-dNOPAUSE',
-                '-dBATCH',
-                '-dQUIET',
-                '-dSAFER',
-                `-sOutputFile=${outputPattern}`,
-                pdfPath,
-            ]);
-
-            const allEntries = await fs.readdir(TMPFS);
-            const renderedFiles = allEntries
-                .filter(e => e.startsWith(prefix))
-                .sort()
-                .map(e => path.join(TMPFS, e));
-
-            const results: ConversionResult[] = [];
-            for (const imgPath of renderedFiles) {
-                assertTmpfs(imgPath);
-                const buffer = await fs.readFile(imgPath);
-                results.push({
-                    buffer,
-                    mimeType: format === 'png' ? 'image/png' : 'image/jpeg',
-                    suggestedExtension: format,
-                });
-                await StreamShredder.shredAndUnlink(imgPath).catch(() => undefined);
-            }
-
-            return results;
-        } catch (error: unknown) {
-            logger.error('PDF_TO_IMAGES_FAILED', {
-                error: error instanceof Error ? error.message : String(error),
-            });
-            throw Object.assign(
-                new Error('Konvertering av PDF till bilder misslyckades.'),
-                { statusCode: 500 },
-            );
-        }
+      const files = (await fs.readdir(outputDir)).filter((f) => f.endsWith(`.${ext}`)).sort();
+      const buffers: Buffer[] = [];
+      for (const f of files) {
+        const raw = await fs.readFile(path.join(outputDir, f));
+        // Run through sharp to normalize and strip EXIF metadata
+        const clean = format === 'jpg'
+          ? await sharp(raw).jpeg({ quality: 90 }).toBuffer()
+          : await sharp(raw).png({ compressionLevel: 6 }).toBuffer();
+        buffers.push(clean);
+      }
+      return buffers;
+    } finally {
+      await StreamShredder.shredAndUnlink(inputPath).catch(() => {});
+      const remaining = await fs.readdir(outputDir).catch(() => [] as string[]);
+      for (const f of remaining) {
+        await StreamShredder.shredAndUnlink(path.join(outputDir, f)).catch(() => {});
+      }
+      await fs.rmdir(outputDir).catch(() => {});
     }
+  }
+
+  public static async convertImageFormat(
+    imageBuffer: Buffer,
+    targetFormat: 'png' | 'jpg' | 'webp',
+  ): Promise<Buffer> {
+    const sharpInstance = sharp(imageBuffer);
+    switch (targetFormat) {
+      case 'jpg':
+        return sharpInstance.jpeg({ quality: 92, progressive: true }).toBuffer();
+      case 'webp':
+        return sharpInstance.webp({ quality: 90 }).toBuffer();
+      default:
+        return sharpInstance.png({ compressionLevel: 6 }).toBuffer();
+    }
+  }
 }
