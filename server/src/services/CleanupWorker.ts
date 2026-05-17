@@ -1,70 +1,63 @@
 import * as fs from 'fs/promises';
-import * as path from 'path';
+import path from 'path';
 import { StreamShredder } from '../security/StreamShredder';
 import { logger } from '../utils/logger';
 
-const TMPFS_PATH = process.env['TMPFS_MOUNT_PATH'] ?? '/app/dist/temp';
-const MAX_FILE_AGE_MS = 10 * 60 * 1_000; // 10 minutes
-const SWEEP_INTERVAL_MS = 2 * 60 * 1_000; // 2 minutes
+const TEMP_DIR = process.env.TEMP_DIR ?? '/app/dist/temp';
+const MAX_FILE_AGE_MS = parseInt(process.env.MAX_FILE_AGE_MS ?? '600000', 10); // 10 minutes
 
-/**
- * Periodic sweep worker that shreds any orphaned temp files that outlive
- * their expected processing window. Acts as a safety net for interrupted jobs.
- */
-export class CleanupWorker {
-    private intervalHandle: NodeJS.Timeout | null = null;
+let cleanupInterval: NodeJS.Timeout | null = null;
 
-    public start(): void {
-        if (this.intervalHandle !== null) return;
-        this.intervalHandle = setInterval(() => {
-            this.sweep().catch(err => {
-                logger.error('CLEANUP_SWEEP_ERROR', {
-                    error: err instanceof Error ? err.message : String(err),
-                });
-            });
-        }, SWEEP_INTERVAL_MS);
-        logger.info('CleanupWorker started', { sweepIntervalMs: SWEEP_INTERVAL_MS });
+async function sweepStaleTempFiles(): Promise<void> {
+  let entries: string[];
+  try {
+    entries = await fs.readdir(TEMP_DIR);
+  } catch {
+    return;
+  }
+
+  const now = Date.now();
+  let purged = 0;
+
+  for (const entry of entries) {
+    const fullPath = path.join(TEMP_DIR, entry);
+    try {
+      const stat = await fs.stat(fullPath);
+      const ageMs = now - stat.mtimeMs;
+      if (ageMs > MAX_FILE_AGE_MS) {
+        await StreamShredder.shredAndUnlink(fullPath);
+        purged++;
+      }
+    } catch {
+      // File may have been deleted by a concurrent process
     }
+  }
 
-    public stop(): void {
-        if (this.intervalHandle !== null) {
-            clearInterval(this.intervalHandle);
-            this.intervalHandle = null;
-            logger.info('CleanupWorker stopped');
-        }
-    }
-
-    private async sweep(): Promise<void> {
-        let entries: string[];
-        try {
-            entries = await fs.readdir(TMPFS_PATH);
-        } catch {
-            return; // tmpfs not mounted yet or empty
-        }
-
-        const now = Date.now();
-        let shreddedCount = 0;
-
-        await Promise.allSettled(
-            entries.map(async (entry) => {
-                const fullPath = path.join(TMPFS_PATH, entry);
-                try {
-                    const stat = await fs.stat(fullPath);
-                    const ageMs = now - stat.mtimeMs;
-                    if (ageMs > MAX_FILE_AGE_MS) {
-                        await StreamShredder.shredAndUnlink(fullPath);
-                        shreddedCount++;
-                    }
-                } catch {
-                    // File may have been already cleaned up by the job
-                }
-            })
-        );
-
-        if (shreddedCount > 0) {
-            logger.info('CLEANUP_SWEEP_COMPLETED', { shreddedCount });
-        }
-    }
+  if (purged > 0) {
+    logger.info('CLEANUP_WORKER: Stale temp files purged', { count: purged });
+  }
 }
 
-export const cleanupWorker = new CleanupWorker();
+export function startCleanupWorker(): void {
+  const intervalMs = parseInt(process.env.CLEANUP_INTERVAL_MS ?? '60000', 10);
+  cleanupInterval = setInterval(() => {
+    sweepStaleTempFiles().catch((err: Error) => {
+      logger.error('CLEANUP_WORKER: Sweep failed', { error: err.message });
+    });
+  }, intervalMs);
+
+  logger.info('CLEANUP_WORKER: Started', { intervalMs, maxFileAgeMs: MAX_FILE_AGE_MS });
+}
+
+export function stopCleanupWorker(): void {
+  if (cleanupInterval) {
+    clearInterval(cleanupInterval);
+    cleanupInterval = null;
+    logger.info('CLEANUP_WORKER: Stopped');
+  }
+}
+
+export async function ensureTempDir(): Promise<void> {
+  await fs.mkdir(TEMP_DIR, { recursive: true });
+  logger.info('TEMP_DIR_READY', { path: TEMP_DIR });
+}
