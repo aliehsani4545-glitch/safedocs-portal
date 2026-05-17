@@ -1,49 +1,26 @@
-import { RequestHandler } from 'express';
-import helmet from 'helmet';
+import type { Request, Response, NextFunction } from 'express';
 
 /**
- * Composes a strict, layered security header stack appropriate for an
- * air-gapped municipal document processing portal.
- *
- * CSP is locked to self-only with no external sources permitted.
- * All framing, sniffing, and cross-origin embedding is denied.
+ * Injects hardened HTTP security headers on every API response.
+ * These complement (not replace) the Nginx-level headers, ensuring
+ * correctness even when the backend is accessed directly during testing.
  */
-export function buildSecurityHeaderMiddleware(): RequestHandler[] {
-  return [
-    helmet({
-      contentSecurityPolicy: {
-        directives: {
-          defaultSrc: ["'self'"],
-          scriptSrc: ["'self'"],
-          styleSrc: ["'self'"],
-          fontSrc: ["'self'"],
-          imgSrc: ["'self'", 'data:'],
-          connectSrc: ["'self'"],
-          mediaSrc: ["'none'"],
-          objectSrc: ["'none'"],
-          frameSrc: ["'none'"],
-          workerSrc: ["'self'"],
-          formAction: ["'self'"],
-          baseUri: ["'self'"],
-          upgradeInsecureRequests: [],
-        },
-      },
-      crossOriginEmbedderPolicy: true,
-      crossOriginOpenerPolicy: { policy: 'same-origin' },
-      crossOriginResourcePolicy: { policy: 'same-origin' },
-      dnsPrefetchControl: { allow: false },
-      frameguard: { action: 'deny' },
-      hidePoweredBy: true,
-      hsts: {
-        maxAge: 63072000,
-        includeSubDomains: true,
-        preload: true,
-      },
-      noSniff: true,
-      originAgentCluster: true,
-      permittedCrossDomainPolicies: { permittedPolicies: 'none' },
-      referrerPolicy: { policy: 'no-referrer' },
-      xssFilter: true,
-    }),
-  ];
+export function applySecurityHeaders(
+    _req: Request,
+    res: Response,
+    next: NextFunction,
+): void {
+    res.removeHeader('X-Powered-By');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader(
+        'Cache-Control',
+        'no-store, no-cache, must-revalidate, proxy-revalidate',
+    );
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    next();
 }
