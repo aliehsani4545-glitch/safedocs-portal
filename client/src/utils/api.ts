@@ -1,5 +1,13 @@
 const API_BASE = import.meta.env.VITE_API_URL ?? '/api/v1';
 
+// ── Admin token (set VITE_ADMIN_TOKEN in .env) ──────────────────────────────
+const ADMIN_TOKEN = import.meta.env.VITE_ADMIN_TOKEN ?? '';
+
+function adminHeaders(): HeadersInit {
+  return ADMIN_TOKEN ? { Authorization: `Bearer ${ADMIN_TOKEN}` } : {};
+}
+
+// ── Error types ─────────────────────────────────────────────────────────────
 export interface ApiError {
   code: string;
   message: string;
@@ -20,6 +28,27 @@ export class SafeDocsApiError extends Error {
   }
 }
 
+// ── Typed admin response shapes ──────────────────────────────────────────────
+export interface AdminStatus {
+  uptime?: number;       // seconds
+  memUsed?: number;      // bytes
+  memTotal?: number;     // bytes
+  queue?: number;        // active job count
+  tmpfsUsed?: string;    // human-readable e.g. "12 MB / 512 MB"
+}
+
+export interface AuditEntry {
+  ts: string;                         // ISO timestamp
+  traceId?: string;
+  event: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface AuditLogResponse {
+  entries: AuditEntry[];
+}
+
+// ── Internal helpers ─────────────────────────────────────────────────────────
 async function handleResponse(res: Response): Promise<Blob> {
   if (!res.ok) {
     let errorBody: { error: ApiError };
@@ -47,6 +76,7 @@ export function downloadBlob(blob: Blob, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
+// ── API client ────────────────────────────────────────────────────────────────
 export const api = {
   pdf: {
     merge: async (files: File[]): Promise<Blob> => {
@@ -128,7 +158,11 @@ export const api = {
       return handleResponse(await fetch(`${API_BASE}/pdf/redact`, { method: 'POST', body: fd }));
     },
 
-    sign: async (file: File, signature: File, opts: { pageIndex: number; x: number; y: number; width: number; height: number }): Promise<Blob> => {
+    sign: async (
+      file: File,
+      signature: File,
+      opts: { pageIndex: number; x: number; y: number; width: number; height: number },
+    ): Promise<Blob> => {
       const fd = new FormData();
       fd.append('file', file);
       fd.append('signature', signature);
@@ -164,13 +198,25 @@ export const api = {
   },
 
   admin: {
-    getStatus: async (): Promise<unknown> => {
-      const res = await fetch(`${API_BASE}/admin/status`);
-      return res.json();
+    getStatus: async (): Promise<AdminStatus> => {
+      const res = await fetch(`${API_BASE}/admin/status`, { headers: adminHeaders() });
+      if (!res.ok) {
+        throw new SafeDocsApiError(res.status, {
+          code: 'ADMIN_ERROR',
+          message: res.status === 401 ? 'Åtkomst nekad. Kontrollera admin-token.' : 'Kunde inte hämta systemstatus.',
+        });
+      }
+      return res.json() as Promise<AdminStatus>;
     },
-    getAuditLog: async (): Promise<unknown> => {
-      const res = await fetch(`${API_BASE}/admin/audit-log`);
-      return res.json();
+    getAuditLog: async (): Promise<AuditLogResponse> => {
+      const res = await fetch(`${API_BASE}/admin/audit-log`, { headers: adminHeaders() });
+      if (!res.ok) {
+        throw new SafeDocsApiError(res.status, {
+          code: 'ADMIN_ERROR',
+          message: res.status === 401 ? 'Åtkomst nekad. Kontrollera admin-token.' : 'Kunde inte hämta granskningslogg.',
+        });
+      }
+      return res.json() as Promise<AuditLogResponse>;
     },
   },
 };

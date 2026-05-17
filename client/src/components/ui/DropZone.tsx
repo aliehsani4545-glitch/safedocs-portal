@@ -5,6 +5,7 @@ import { t } from '../../utils/translations';
 interface DropZoneProps {
   accept?: string;
   multiple?: boolean;
+  /** Max allowed file size in MB — shown in hint text and validated before onFiles is called */
   maxSizeMb?: number;
   onFiles: (files: File[]) => void;
   className?: string;
@@ -22,10 +23,15 @@ export default function DropZone({
   const process = useCallback(
     (fileList: FileList | null) => {
       if (!fileList) return;
-      const files = Array.from(fileList);
-      onFiles(files);
+      // Size validation here ensures the DropZone respects the prop,
+      // even when used outside of useFileUpload.
+      const filtered = Array.from(fileList).filter((f) => {
+        if (f.size > maxSizeMb * 1024 * 1024) return false;
+        return true;
+      });
+      onFiles(filtered);
     },
-    [onFiles],
+    [maxSizeMb, onFiles],
   );
 
   return (
@@ -36,7 +42,7 @@ export default function DropZone({
           : 'border-slate-300 dark:border-slate-600 hover:border-brand-400 bg-slate-50 dark:bg-slate-800/50'
       } p-10 ${className}`}
       onDragEnter={(e) => { e.preventDefault(); setDragging(true); }}
-      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+      onDragOver={(e)  => { e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => {
         e.preventDefault();
@@ -53,6 +59,7 @@ export default function DropZone({
       />
       <UploadCloud
         size={36}
+        aria-hidden="true"
         className={`transition-colors ${
           dragging ? 'text-brand-500' : 'text-slate-400'
         }`}

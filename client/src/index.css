@@ -1,8 +1,8 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300..700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300..700&display=swap');
 
 @layer base {
   :root {
@@ -128,5 +128,10 @@
 
   .security-banner {
     @apply flex items-center gap-2 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 px-4 py-2.5 text-xs text-blue-700 dark:text-blue-300;
+  }
+
+  /* Empty state utility */
+  .empty-state {
+    @apply flex flex-col items-center justify-center gap-3 py-12 text-center text-slate-400 dark:text-slate-500;
   }
 }

@@ -1,24 +1,43 @@
-import { useCallback } from 'react';
-import { useAppStore, UploadedFile } from '../store/useAppStore';
-import { crypto } from '../utils/cryptoHelper';
+import { useState, useCallback } from 'react';
+import { useAppStore } from '../store/useAppStore';
+import { randomId } from '../utils/cryptoHelper';
 
-export function useFileUpload(allowedTypes: string[] = ['application/pdf']) {
-  const { addFiles, removeFile, clearFiles, uploadedFiles, addNotification } = useAppStore();
+export interface LocalFile {
+  id: string;
+  file: File;
+  name: string;
+  sizeMb: number;
+  mimeType: string;
+  status: 'ready' | 'error';
+  errorMessage?: string;
+}
+
+/**
+ * Local (per-page) file state hook.
+ * Each tool page maintains its own file list independently of the global store.
+ * Only notifications are dispatched globally so toasts work across pages.
+ */
+export function useFileUpload(allowedTypes: string[] = ['application/pdf'], maxSizeMb = 200) {
+  const [files, setFiles] = useState<LocalFile[]>([]);
+  const { addNotification } = useAppStore();
 
   const onDrop = useCallback(
-    (files: File[]) => {
-      const valid: UploadedFile[] = [];
-      for (const file of files) {
+    (incoming: File[]) => {
+      const valid: LocalFile[] = [];
+      for (const file of incoming) {
         if (!allowedTypes.includes(file.type)) {
           addNotification({ type: 'warning', message: `${file.name}: Filtypen stöds ej.` });
           continue;
         }
-        if (file.size > 200 * 1024 * 1024) {
-          addNotification({ type: 'warning', message: `${file.name}: Filen är för stor (max 200 MB).` });
+        if (file.size > maxSizeMb * 1024 * 1024) {
+          addNotification({
+            type: 'warning',
+            message: `${file.name}: Filen är för stor (max ${maxSizeMb} MB).`,
+          });
           continue;
         }
         valid.push({
-          id: globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2),
+          id: randomId(),
           file,
           name: file.name,
           sizeMb: file.size / (1024 * 1024),
@@ -26,10 +45,33 @@ export function useFileUpload(allowedTypes: string[] = ['application/pdf']) {
           status: 'ready',
         });
       }
-      if (valid.length) addFiles(valid);
+      if (valid.length > 0) setFiles((prev) => [...prev, ...valid]);
     },
-    [allowedTypes, addFiles, addNotification],
+    [allowedTypes, maxSizeMb, addNotification],
   );
 
-  return { files: uploadedFiles, onDrop, removeFile, clearFiles };
+  const removeFile = useCallback((id: string) => {
+    setFiles((prev) => prev.filter((f) => f.id !== id));
+  }, []);
+
+  const clearFiles = useCallback(() => setFiles([]), []);
+
+  const replaceFiles = useCallback((incoming: File[]) => {
+    setFiles([]);
+    // Reuse onDrop logic by calling it after clearing
+    const valid: LocalFile[] = [];
+    for (const file of incoming) {
+      valid.push({
+        id: randomId(),
+        file,
+        name: file.name,
+        sizeMb: file.size / (1024 * 1024),
+        mimeType: file.type,
+        status: 'ready',
+      });
+    }
+    setFiles(valid);
+  }, []);
+
+  return { files, onDrop, removeFile, clearFiles, replaceFiles };
 }

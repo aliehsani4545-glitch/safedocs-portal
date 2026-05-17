@@ -23,21 +23,38 @@ export default function App() {
       <Routes>
         <Route path="/" element={<AppLayout />}>
           <Route index element={<Dashboard />} />
-          <Route path="pdf/merge" element={<MergePdf />} />
-          <Route path="pdf/split" element={<SplitPdf />} />
-          <Route path="pdf/compress" element={<CompressPdf />} />
-          <Route path="pdf/rotate" element={<RotatePdf />} />
+
+          {/* PDF tools */}
+          <Route path="pdf/merge"        element={<MergePdf />} />
+          <Route path="pdf/split"        element={<SplitPdf />} />
+          <Route path="pdf/compress"     element={<CompressPdf />} />
+          <Route path="pdf/rotate"       element={<RotatePdf />} />
           <Route path="pdf/delete-pages" element={<DeletePages />} />
           <Route path="pdf/reorder-pages" element={<ReorderPages />} />
-          <Route path="pdf/watermark" element={<WatermarkPdf />} />
+          <Route path="pdf/watermark"    element={<WatermarkPdf />} />
           <Route path="pdf/page-numbers" element={<PageNumbers />} />
-          <Route path="pdf/protect" element={<ProtectPdf />} />
-          <Route path="pdf/unlock" element={<UnlockPdf />} />
-          <Route path="pdf/redact" element={<RedactPdf />} />
-          <Route path="pdf/sign" element={<SignPdf />} />
-          <Route path="convert" element={<ConvertPage />} />
-          <Route path="admin" element={<AdminPanel />} />
+          <Route path="pdf/protect"      element={<ProtectPdf />} />
+          <Route path="pdf/unlock"       element={<UnlockPdf />} />
+          <Route path="pdf/redact"       element={<RedactPdf />} />
+          <Route path="pdf/sign"         element={<SignPdf />} />
+
+          {/*
+           * Convert tools — each has its own dedicated route.
+           * /convert           → tab-based hub (ConvertPage renders tabs internally)
+           * /convert/office    → Office → PDF (tab pre-selected)
+           * /convert/image     → Bild  → PDF
+           * /convert/pdf-to-images → PDF → Bilder
+           */}
+          <Route path="convert"              element={<ConvertPage />} />
+          <Route path="convert/office"       element={<ConvertPage initialTab="office" />} />
+          <Route path="convert/image"        element={<ConvertPage initialTab="image" />} />
+          <Route path="convert/pdf-to-images" element={<ConvertPage initialTab="pdfToImages" />} />
+
+          {/* System */}
+          <Route path="admin"    element={<AdminPanel />} />
           <Route path="settings" element={<Settings />} />
+
+          {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

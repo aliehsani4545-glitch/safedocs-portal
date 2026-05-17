@@ -9,6 +9,7 @@ import { api } from '../utils/api';
 import { t } from '../utils/translations';
 
 export default function MergePdf() {
+  // Local file state — isolated from other tool pages
   const { files, onDrop, removeFile, clearFiles } = useFileUpload();
   const tool = useToolState(t.tools.merge.title);
 
@@ -32,7 +33,9 @@ export default function MergePdf() {
         <>
           <FileList files={files} onRemove={removeFile} />
           {files.length < 2 && (
-            <p className="text-xs text-amber-600 dark:text-amber-400">Minst 2 filer krävs för sammanslagning.</p>
+            <p className="text-xs text-amber-600 dark:text-amber-400" role="alert">
+              Minst 2 filer krävs för sammanslagning.
+            </p>
           )}
           <div className="flex items-center gap-3">
             <ProcessButton
@@ -42,7 +45,10 @@ export default function MergePdf() {
               isDone={tool.isDone}
               disabled={files.length < 2}
             />
-            <button className="btn-secondary" onClick={() => { clearFiles(); tool.reset(); }}>
+            <button
+              className="btn-secondary"
+              onClick={() => { clearFiles(); tool.reset(); }}
+            >
               {t.actions.clear}
             </button>
           </div>
