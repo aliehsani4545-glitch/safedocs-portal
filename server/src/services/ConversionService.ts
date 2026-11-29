@@ -5,7 +5,6 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import sharp from 'sharp';
 import { StreamShredder } from '../security/StreamShredder';
-import { logger } from '../utils/logger';
 
 const execFileAsync = promisify(execFile);
 const TEMP_DIR = process.env.TEMP_DIR ?? '/app/dist/temp';
@@ -85,7 +84,7 @@ export class ConversionService {
 
   public static async imageToPdf(
     imageBuffer: Buffer,
-    mimeType: string,
+    _mimeType: string,
   ): Promise<Buffer> {
     // Convert image to PNG for consistent embedding, then wrap in PDF via GS
     const pngBuffer = await sharp(imageBuffer).png().toBuffer();

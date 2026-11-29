@@ -6,8 +6,6 @@ import { PdfValidator } from '../security/PdfValidator';
 import { PdfService } from '../services/PdfService';
 import { FileQueueService } from '../services/FileQueueService';
 import { validateUploadedFile } from '../middleware/validationLayer';
-import { StreamShredder } from '../security/StreamShredder';
-import { logger } from '../utils/logger';
 
 const TEMP_DIR = process.env.TEMP_DIR ?? '/app/dist/temp';
 

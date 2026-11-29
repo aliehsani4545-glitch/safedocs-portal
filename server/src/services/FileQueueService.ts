@@ -1,9 +1,6 @@
 import { EventEmitter } from 'events';
 import { logger } from '../utils/logger';
 import { StreamShredder } from '../security/StreamShredder';
-import * as fs from 'fs/promises';
-import * as fsSync from 'fs';
-import path from 'path';
 
 interface QueueJob {
   id: string;
