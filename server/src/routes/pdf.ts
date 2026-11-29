@@ -1,7 +1,5 @@
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
-import path from 'path';
-import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { PDFService } from '../services/pdf.service';
 
 const router = Router();
@@ -11,8 +9,9 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 
 router.post('/merge', upload.array('files', 20), async (req: Request, res: Response) => {
   try {
     const files = req.files as Express.Multer.File[];
-    if (!files || files.length < 2) {
-      return res.status(400).json({ error: 'At least 2 PDF files required' });
+    if (!Array.isArray(files) || files.length < 2) {
+      res.status(400).json({ error: 'At least 2 PDF files required' });
+      return;
     }
     const merged = await PDFService.mergePDFs(files.map(f => f.buffer));
     res.setHeader('Content-Type', 'application/pdf');
@@ -27,7 +26,10 @@ router.post('/merge', upload.array('files', 20), async (req: Request, res: Respo
 router.post('/edit', upload.single('file'), async (req: Request, res: Response) => {
   try {
     const file = req.file;
-    if (!file) return res.status(400).json({ error: 'No file uploaded' });
+    if (!file) {
+      res.status(400).json({ error: 'No file uploaded' });
+      return;
+    }
     const { text, page: pageNum, x, y, fontSize, color } = req.body;
     const edited = await PDFService.editPDF(file.buffer, {
       text: text || '',
@@ -49,7 +51,10 @@ router.post('/edit', upload.single('file'), async (req: Request, res: Response) 
 router.post('/word-to-pdf', upload.single('file'), async (req: Request, res: Response) => {
   try {
     const file = req.file;
-    if (!file) return res.status(400).json({ error: 'No file uploaded' });
+    if (!file) {
+      res.status(400).json({ error: 'No file uploaded' });
+      return;
+    }
     const result = await PDFService.wordToPDF(file.buffer, file.originalname);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'attachment; filename="converted.pdf"');
@@ -63,7 +68,10 @@ router.post('/word-to-pdf', upload.single('file'), async (req: Request, res: Res
 router.post('/pdf-to-word', upload.single('file'), async (req: Request, res: Response) => {
   try {
     const file = req.file;
-    if (!file) return res.status(400).json({ error: 'No file uploaded' });
+    if (!file) {
+      res.status(400).json({ error: 'No file uploaded' });
+      return;
+    }
     const result = await PDFService.pdfToWord(file.buffer);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     res.setHeader('Content-Disposition', 'attachment; filename="converted.docx"');
@@ -78,7 +86,8 @@ router.post('/image-to-pdf', upload.array('files', 20), async (req: Request, res
   try {
     const files = req.files as Express.Multer.File[];
     if (!files || files.length === 0) {
-      return res.status(400).json({ error: 'No files uploaded' });
+      res.status(400).json({ error: 'No files uploaded' });
+      return;
     }
     const result = await PDFService.imagesToPDF(files.map(f => ({ buffer: f.buffer, mimetype: f.mimetype })));
     res.setHeader('Content-Type', 'application/pdf');

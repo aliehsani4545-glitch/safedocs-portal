@@ -1,5 +1,6 @@
 import * as fs from 'fs/promises';
 import { logger } from '../utils/logger';
+import { resolveInTempDir } from './tempPath';
 
 interface ValidationResult {
   isValid: boolean;
@@ -9,7 +10,7 @@ interface ValidationResult {
 export class PdfValidator {
   public static async validateFile(filePath: string): Promise<ValidationResult> {
     try {
-      const buffer = await fs.readFile(filePath, { flag: 'r' });
+      const buffer = await fs.readFile(resolveInTempDir(filePath), { flag: 'r' });
       const magicNumber = buffer.toString('ascii', 0, 5);
       if (!magicNumber.startsWith('%PDF-')) {
         return { isValid: false, reason: 'INVALID_MAGIC_NUMBER' };

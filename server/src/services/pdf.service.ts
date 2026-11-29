@@ -1,4 +1,4 @@
-import { PDFDocument, rgb, StandardFonts, PageSizes } from 'pdf-lib';
+import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import mammoth from 'mammoth';
 import { Document, Packer, Paragraph, TextRun } from 'docx';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.js';
@@ -49,14 +49,13 @@ export class PDFService {
   }
 
   // ── WORD → PDF ─────────────────────────────────────────────────────────────
-  static async wordToPDF(buffer: Buffer, filename: string): Promise<Buffer> {
+  static async wordToPDF(buffer: Buffer, _filename: string): Promise<Buffer> {
     // Extract text from docx using mammoth
     const result = await mammoth.extractRawText({ buffer });
     const text = result.value;
 
     const pdfDoc = await PDFDocument.create();
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-    const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
     const pageWidth = 595.28;
     const pageHeight = 841.89;
     const margin = 60;

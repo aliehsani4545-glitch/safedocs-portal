@@ -1,12 +1,10 @@
-import { PDFDocument, degrees, rgb, StandardFonts, PDFPage } from 'pdf-lib';
+import { PDFDocument, degrees, rgb, StandardFonts } from 'pdf-lib';
 import * as fs from 'fs/promises';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import path from 'path';
 import { randomUUID } from 'crypto';
-import { PdfValidator } from '../security/PdfValidator';
 import { StreamShredder } from '../security/StreamShredder';
-import { logger } from '../utils/logger';
 
 const execFileAsync = promisify(execFile);
 const TEMP_DIR = process.env.TEMP_DIR ?? '/app/dist/temp';
