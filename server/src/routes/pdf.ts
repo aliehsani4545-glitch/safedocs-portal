@@ -9,7 +9,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 
 router.post('/merge', upload.array('files', 20), async (req: Request, res: Response) => {
   try {
     const files = req.files as Express.Multer.File[];
-    if (!files || files.length < 2) {
+    if (!Array.isArray(files) || files.length < 2) {
       res.status(400).json({ error: 'At least 2 PDF files required' });
       return;
     }

@@ -41,7 +41,7 @@ export class ConversionService {
   ): Promise<Buffer> {
     const ext = OFFICE_EXT_MAP[mimeType] ?? 'doc';
     const inputPath = await writeTempFile(fileBuffer, ext);
-    const outputPath = inputPath.replace(new RegExp(`\.${ext}$`), '.pdf');
+    const outputPath = inputPath.replace(new RegExp(`\\.${ext}$`), '.pdf');
 
     try {
       await new Promise<void>((resolve, reject) => {

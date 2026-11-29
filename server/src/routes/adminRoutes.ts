@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import rateLimit from 'express-rate-limit';
 import { FileQueueService } from '../services/FileQueueService';
 import * as fs from 'fs/promises';
 import path from 'path';
@@ -7,7 +8,16 @@ const router = Router();
 const TEMP_DIR = process.env.TEMP_DIR ?? '/app/dist/temp';
 const LOG_DIR = 'logs';
 
-router.get('/status', async (_req: Request, res: Response) => {
+// Limits the handlers that read from disk; /health stays unrestricted.
+const fsLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: { code: 'RATE_LIMITED' } },
+});
+
+router.get('/status', fsLimiter, async (_req: Request, res: Response) => {
   const queue = FileQueueService.getInstance();
   const stats = queue.getStats();
 
@@ -44,7 +54,7 @@ router.get('/health', (_req: Request, res: Response) => {
   res.status(200).json({ status: 'ok', ts: new Date().toISOString() });
 });
 
-router.get('/audit-log', async (_req: Request, res: Response) => {
+router.get('/audit-log', fsLimiter, async (_req: Request, res: Response) => {
   try {
     const files = (await fs.readdir(LOG_DIR)).filter((f) => f.endsWith('.log')).sort().reverse();
     const latest = files[0];

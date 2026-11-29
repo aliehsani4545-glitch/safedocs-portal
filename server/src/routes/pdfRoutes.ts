@@ -1,11 +1,11 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { randomUUID } from 'crypto';
-import path from 'path';
 import { PdfValidator } from '../security/PdfValidator';
 import { PdfService } from '../services/PdfService';
 import { FileQueueService } from '../services/FileQueueService';
 import { validateUploadedFile } from '../middleware/validationLayer';
+import { resolveInTempDir, safeExtension } from '../security/tempPath';
 
 const TEMP_DIR = process.env.TEMP_DIR ?? '/app/dist/temp';
 
@@ -26,7 +26,7 @@ const upload = multer({
 const uploadAny = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, TEMP_DIR),
-    filename: (_req, _file, cb) => cb(null, randomUUID() + path.extname(_file.originalname)),
+    filename: (_req, _file, cb) => cb(null, randomUUID() + safeExtension(_file.originalname)),
   }),
   limits: { fileSize: 200 * 1024 * 1024, files: 2 },
 });
@@ -54,7 +54,7 @@ router.post('/merge', upload.array('files'), validateUploadedFile, async (req: R
       }
     }
     const result = await queue.enqueue(randomUUID(), filePaths, async () => {
-      const buffers = await Promise.all(files.map((f) => require('fs/promises').readFile(f.path)));
+      const buffers = await Promise.all(files.map((f) => require('fs/promises').readFile(resolveInTempDir(f.path))));
       return PdfService.merge(buffers);
     });
     sendFileBuffer(res, result, 'safedocs-sammanfogad.pdf');
@@ -75,7 +75,7 @@ router.post('/split', upload.single('file'), validateUploadedFile, async (req: R
       return;
     }
     const result = await queue.enqueue(randomUUID(), [file.path], async () => {
-      const buf = await require('fs/promises').readFile(file.path);
+      const buf = await require('fs/promises').readFile(resolveInTempDir(file.path));
       const parts = await PdfService.split(buf, ranges);
       // Return first part; multiple parts handled via zip on client side
       return parts[0];
@@ -91,7 +91,7 @@ router.post('/compress', upload.single('file'), validateUploadedFile, async (req
     const validation = await PdfValidator.validateFile(file.path);
     if (!validation.isValid) { res.status(422).json({ success: false, error: { code: validation.reason } }); return; }
     const result = await queue.enqueue(randomUUID(), [file.path], async () => {
-      const buf = await require('fs/promises').readFile(file.path);
+      const buf = await require('fs/promises').readFile(resolveInTempDir(file.path));
       return PdfService.compress(buf, profile);
     });
     sendFileBuffer(res, result, 'safedocs-komprimerad.pdf');
@@ -106,7 +106,7 @@ router.post('/rotate', upload.single('file'), validateUploadedFile, async (req: 
     const validation = await PdfValidator.validateFile(file.path);
     if (!validation.isValid) { res.status(422).json({ success: false, error: { code: validation.reason } }); return; }
     const result = await queue.enqueue(randomUUID(), [file.path], async () => {
-      const buf = await require('fs/promises').readFile(file.path);
+      const buf = await require('fs/promises').readFile(resolveInTempDir(file.path));
       return PdfService.rotate(buf, pages, angle);
     });
     sendFileBuffer(res, result, 'safedocs-roterad.pdf');
@@ -120,7 +120,7 @@ router.post('/delete-pages', upload.single('file'), validateUploadedFile, async 
     const validation = await PdfValidator.validateFile(file.path);
     if (!validation.isValid) { res.status(422).json({ success: false, error: { code: validation.reason } }); return; }
     const result = await queue.enqueue(randomUUID(), [file.path], async () => {
-      const buf = await require('fs/promises').readFile(file.path);
+      const buf = await require('fs/promises').readFile(resolveInTempDir(file.path));
       return PdfService.deletePages(buf, pageIndices);
     });
     sendFileBuffer(res, result, 'safedocs-redigerad.pdf');
@@ -134,7 +134,7 @@ router.post('/reorder-pages', upload.single('file'), validateUploadedFile, async
     const validation = await PdfValidator.validateFile(file.path);
     if (!validation.isValid) { res.status(422).json({ success: false, error: { code: validation.reason } }); return; }
     const result = await queue.enqueue(randomUUID(), [file.path], async () => {
-      const buf = await require('fs/promises').readFile(file.path);
+      const buf = await require('fs/promises').readFile(resolveInTempDir(file.path));
       return PdfService.reorderPages(buf, newOrder);
     });
     sendFileBuffer(res, result, 'safedocs-omsorterad.pdf');
@@ -149,7 +149,7 @@ router.post('/watermark', upload.single('file'), validateUploadedFile, async (re
     const validation = await PdfValidator.validateFile(file.path);
     if (!validation.isValid) { res.status(422).json({ success: false, error: { code: validation.reason } }); return; }
     const result = await queue.enqueue(randomUUID(), [file.path], async () => {
-      const buf = await require('fs/promises').readFile(file.path);
+      const buf = await require('fs/promises').readFile(resolveInTempDir(file.path));
       return PdfService.addWatermark(buf, text, opacity);
     });
     sendFileBuffer(res, result, 'safedocs-vattenstamplad.pdf');
@@ -164,7 +164,7 @@ router.post('/page-numbers', upload.single('file'), validateUploadedFile, async 
     const validation = await PdfValidator.validateFile(file.path);
     if (!validation.isValid) { res.status(422).json({ success: false, error: { code: validation.reason } }); return; }
     const result = await queue.enqueue(randomUUID(), [file.path], async () => {
-      const buf = await require('fs/promises').readFile(file.path);
+      const buf = await require('fs/promises').readFile(resolveInTempDir(file.path));
       return PdfService.addPageNumbers(buf, startFrom, position);
     });
     sendFileBuffer(res, result, 'safedocs-sidnummer.pdf');
@@ -180,7 +180,7 @@ router.post('/protect', upload.single('file'), validateUploadedFile, async (req:
     const validation = await PdfValidator.validateFile(file.path);
     if (!validation.isValid) { res.status(422).json({ success: false, error: { code: validation.reason } }); return; }
     const result = await queue.enqueue(randomUUID(), [file.path], async () => {
-      const buf = await require('fs/promises').readFile(file.path);
+      const buf = await require('fs/promises').readFile(resolveInTempDir(file.path));
       return PdfService.passwordProtect(buf, userPassword, ownerPassword);
     });
     sendFileBuffer(res, result, 'safedocs-skyddad.pdf');
@@ -193,7 +193,7 @@ router.post('/unlock', upload.single('file'), validateUploadedFile, async (req: 
   if (!password) { res.status(400).json({ success: false, error: { code: 'MISSING_PASSWORD' } }); return; }
   try {
     const result = await queue.enqueue(randomUUID(), [file.path], async () => {
-      const buf = await require('fs/promises').readFile(file.path);
+      const buf = await require('fs/promises').readFile(resolveInTempDir(file.path));
       return PdfService.unlock(buf, password);
     });
     sendFileBuffer(res, result, 'safedocs-upplast.pdf');
@@ -206,7 +206,7 @@ router.post('/redact', upload.single('file'), validateUploadedFile, async (req: 
     const validation = await PdfValidator.validateFile(file.path);
     if (!validation.isValid) { res.status(422).json({ success: false, error: { code: validation.reason } }); return; }
     const result = await queue.enqueue(randomUUID(), [file.path], async () => {
-      const buf = await require('fs/promises').readFile(file.path);
+      const buf = await require('fs/promises').readFile(resolveInTempDir(file.path));
       return PdfService.redact(buf);
     });
     sendFileBuffer(res, result, 'safedocs-borttagen-text.pdf');
@@ -227,8 +227,8 @@ router.post('/sign', uploadAny.fields([{ name: 'file', maxCount: 1 }, { name: 's
     const validation = await PdfValidator.validateFile(pdfFile.path);
     if (!validation.isValid) { res.status(422).json({ success: false, error: { code: validation.reason } }); return; }
     const result = await queue.enqueue(randomUUID(), [pdfFile.path, sigFile.path], async () => {
-      const pdfBuf = await require('fs/promises').readFile(pdfFile.path);
-      const sigBuf = await require('fs/promises').readFile(sigFile.path);
+      const pdfBuf = await require('fs/promises').readFile(resolveInTempDir(pdfFile.path));
+      const sigBuf = await require('fs/promises').readFile(resolveInTempDir(sigFile.path));
       return PdfService.signPdf(pdfBuf, sigBuf, pageIndex, x, y, width, height);
     });
     sendFileBuffer(res, result, 'safedocs-signerad.pdf');
@@ -241,7 +241,7 @@ router.post('/extract-images', upload.single('file'), validateUploadedFile, asyn
     const validation = await PdfValidator.validateFile(file.path);
     if (!validation.isValid) { res.status(422).json({ success: false, error: { code: validation.reason } }); return; }
     const images = await queue.enqueue(randomUUID(), [file.path], async () => {
-      const buf = await require('fs/promises').readFile(file.path);
+      const buf = await require('fs/promises').readFile(resolveInTempDir(file.path));
       const imgs = await PdfService.extractImages(buf);
       // Return first image as preview; full archive handled by zip assembly below
       return imgs[0] ?? Buffer.alloc(0);
